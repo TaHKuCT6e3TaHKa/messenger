@@ -1,0 +1,28 @@
+# Зависимости и сборка
+node_modules/
+.expo/
+dist/
+build/
+web-build/
+*.tsbuildinfo
+
+# Секреты и локальная конфигурация
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# Нативные проекты генерируются через `expo prebuild`
+app/android/
+app/ios/
+
+# Данные рантайма: БД, WAL, загруженные пользователями файлы
+backend/data/
+backend/uploads/
+
+# Логи и системный мусор
+*.log
+npm-debug.log*
+yarn-error.log*
+.DS_Store
+Thumbs.db

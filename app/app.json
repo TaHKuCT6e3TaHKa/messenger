@@ -1,0 +1,48 @@
+{
+  "expo": {
+    "name": "Мессенджер",
+    "slug": "messenger",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "messenger",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "splash": {
+      "backgroundColor": "#ffffff"
+    },
+    "ios": {
+      "bundleIdentifier": "com.pavel.messenger",
+      "buildNumber": "1",
+      "supportsTablet": false
+    },
+    "android": {
+      "package": "com.pavel.messenger",
+      "versionCode": 1,
+      "softwareKeyboardLayoutMode": "resize",
+      "permissions": [
+        "android.permission.CAMERA"
+      ],
+      "adaptiveIcon": {
+        "backgroundColor": "#ffffff"
+      }
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Доступ к галерее для отправки фото и видео",
+          "cameraPermission": "Доступ к камере для съёмки"
+        }
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Доступ к микрофону для голосовых сообщений"
+        }
+      ],
+      "expo-video"
+    ]
+  }
+}
