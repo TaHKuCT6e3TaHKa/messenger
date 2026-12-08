@@ -39,6 +39,18 @@ jobs:
           npm config get registry
           npm install --no-audit --no-fund --legacy-peer-deps
 
+      - name: Firebase config
+        working-directory: app
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -z "$GOOGLE_SERVICES_JSON" ]; then
+            echo "Секрет GOOGLE_SERVICES_JSON не задан — push работать не будет"
+            exit 1
+          fi
+          printf '%s' "$GOOGLE_SERVICES_JSON" > google-services.json
+          test -s google-services.json
+
       - name: Prebuild Android project
         working-directory: app
         run: npx expo prebuild --platform android --clean --no-install

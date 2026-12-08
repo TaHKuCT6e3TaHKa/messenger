@@ -19,8 +19,10 @@
       "package": "com.pavel.messenger",
       "versionCode": 1,
       "softwareKeyboardLayoutMode": "resize",
+      "googleServicesFile": "./google-services.json",
       "permissions": [
-        "android.permission.CAMERA"
+        "android.permission.CAMERA",
+        "android.permission.POST_NOTIFICATIONS"
       ],
       "adaptiveIcon": {
         "backgroundColor": "#ffffff"
@@ -42,7 +44,13 @@
           "microphonePermission": "Доступ к микрофону для голосовых сообщений"
         }
       ],
-      "expo-video"
+      "expo-video",
+      [
+        "expo-notifications",
+        {
+          "color": "#2563EB"
+        }
+      ]
     ]
   }
 }

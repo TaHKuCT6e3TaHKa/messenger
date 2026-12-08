@@ -262,8 +262,12 @@ function initSockets(io) {
             if (isOnline(recipient)) continue;
             // Уведомления отключены для этого чата — не шлём.
             if (stmts.isMuted.get(recipient, chatId)) continue;
-            publishToUser(recipient, { title, message: body, click: `messenger://chat/${chatId}` })
-              .catch(() => {});
+            publishToUser(recipient, {
+              title,
+              message: body,
+              click: `messenger://chat/${chatId}`,
+              chatId,
+            }).catch(() => {});
           }
         } catch (e) {
           console.error('[socket message:send] push failed:', e.message);

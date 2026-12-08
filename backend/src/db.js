@@ -83,6 +83,15 @@ db.exec(`
     created_at INTEGER NOT NULL
   );
 
+  -- FCM-токены устройств: push без отдельного приложения-клиента.
+  CREATE TABLE IF NOT EXISTS push_tokens (
+    id         TEXT PRIMARY KEY,
+    user_id    TEXT NOT NULL,
+    token      TEXT NOT NULL UNIQUE,
+    platform   TEXT DEFAULT 'android',
+    created_at INTEGER NOT NULL
+  );
+
   CREATE TABLE IF NOT EXISTS groups (
     id          TEXT PRIMARY KEY,
     name        TEXT NOT NULL,

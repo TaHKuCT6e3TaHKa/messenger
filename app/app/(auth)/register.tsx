@@ -14,7 +14,7 @@ import { useRouter } from 'expo-router';
 import { apiRegister } from '../../src/api';
 import { saveAuth } from '../../src/auth';
 import { connectSocket } from '../../src/socket';
-import { registerPushTopic } from '../../src/push';
+import { ensurePushRegistered } from '../../src/push';
 import { useTheme } from '../../src/theme';
 
 const USERNAME_RE = /^[a-zA-Z0-9_]{3,32}$/;
@@ -53,7 +53,7 @@ export default function RegisterScreen() {
       );
       await saveAuth(token, user);
       connectSocket(token);
-      registerPushTopic().catch(() => {});
+      ensurePushRegistered().catch(() => {});
       router.replace('/(main)/chats');
     } catch (e) {
       setError((e as Error).message);

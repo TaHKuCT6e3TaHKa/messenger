@@ -7,6 +7,7 @@ import { ThemeProvider, useTheme } from '../src/theme';
 import { setUnauthorizedHandler } from '../src/api';
 import { clearAuth, getToken } from '../src/auth';
 import { disconnectSocket } from '../src/socket';
+import { setupNotificationHandling } from '../src/push';
 
 function RootContent() {
   const router = useRouter();
@@ -21,6 +22,19 @@ function RootContent() {
         .finally(() => router.replace('/(auth)/login'));
     });
     return () => setUnauthorizedHandler(null);
+  }, [router]);
+
+  // Нажатие на push-уведомление открывает нужный чат.
+  useEffect(() => {
+    const dispose = setupNotificationHandling(async (chatId) => {
+      const token = await getToken();
+      if (!token) {
+        router.replace('/(auth)/login');
+        return;
+      }
+      router.push(`/chat/${chatId}`);
+    });
+    return dispose;
   }, [router]);
 
   // Диплинк из уведомления открывается только для авторизованного пользователя.

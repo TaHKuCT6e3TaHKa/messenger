@@ -65,6 +65,11 @@ module.exports = {
   NTFY_URL: readString('NTFY_URL').replace(/\/+$/, ''),
   NTFY_TOKEN: readString('NTFY_TOKEN'),
   NTFY_GROUP_TOPIC: readString('NTFY_GROUP_TOPIC'),
+  // Firebase Cloud Messaging: push без отдельного приложения на телефоне.
+  FCM_PROJECT_ID: readString('FCM_PROJECT_ID'),
+  FCM_CLIENT_EMAIL: readString('FCM_CLIENT_EMAIL'),
+  // Приватный ключ service account; в .env хранится одной строкой с \n.
+  FCM_PRIVATE_KEY: readString('FCM_PRIVATE_KEY').replace(/\\n/g, '\n'),
   IS_PROD: readString('NODE_ENV') === 'production',
   // Регистрацию можно закрыть после того, как все участники создали аккаунты.
   REGISTRATION_OPEN: !['0', 'false', 'no'].includes(readString('REGISTRATION_OPEN', '1').toLowerCase()),

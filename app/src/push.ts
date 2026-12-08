@@ -1,38 +1,61 @@
-import * as Linking from 'expo-linking';
-import * as SecureStore from 'expo-secure-store';
-import { NTFY_HOST } from './config';
-import { apiRegisterPushTopic } from './api';
+import { Platform } from 'react-native';
+import * as Notifications from 'expo-notifications';
 
-const TOPIC_KEY = 'ntfy_topic';
+import { apiRegisterPushToken } from './api';
 
-function generateTopic(): string {
-  const chars = 'abcdefghijklmnopqrstuvwxyz0123456789';
-  let t = '';
-  for (let i = 0; i < 32; i++) t += chars[Math.floor(Math.random() * chars.length)];
-  return 'msg_' + t;
+// Канал, который сервер указывает в FCM-сообщении (android.notification.channelId).
+const CHANNEL_ID = 'messages';
+
+// Регистрация устройства для push: разрешение, канал, FCM-токен и отправка на сервер.
+// Вызывается после входа и при открытии списка чатов — повторный вызов безопасен.
+export async function ensurePushRegistered(): Promise<boolean> {
+  try {
+    if (Platform.OS === 'android') {
+      await Notifications.setNotificationChannelAsync(CHANNEL_ID, {
+        name: 'Сообщения',
+        importance: Notifications.AndroidImportance.HIGH,
+        vibrationPattern: [0, 250, 250, 250],
+        lightColor: '#2563EB',
+      });
+    }
+
+    const current = await Notifications.getPermissionsAsync();
+    let status = current.status;
+    if (status !== 'granted') {
+      const asked = await Notifications.requestPermissionsAsync();
+      status = asked.status;
+    }
+    if (status !== 'granted') return false;
+
+    const token = await Notifications.getDevicePushTokenAsync();
+    const value = typeof token?.data === 'string' ? token.data : '';
+    if (!value) return false;
+
+    await apiRegisterPushToken(value);
+    return true;
+  } catch (e) {
+    console.warn('[push] register failed:', e);
+    return false;
+  }
 }
 
-export async function getOrCreateTopic(): Promise<string> {
-  let t = await SecureStore.getItemAsync(TOPIC_KEY);
-  if (!t) { t = generateTopic(); await SecureStore.setItemAsync(TOPIC_KEY, t); }
-  return t;
-}
+// Обработка нажатия на уведомление: открываем нужный чат.
+// Возвращает функцию отписки.
+export function setupNotificationHandling(onOpenChat: (chatId: string) => void): () => void {
+  Notifications.setNotificationHandler({
+    handleNotification: async () => ({
+      shouldShowBanner: true,
+      shouldShowList: true,
+      shouldPlaySound: true,
+      shouldSetBadge: false,
+    }),
+  });
 
-export async function registerPushTopic() {
-  try { await apiRegisterPushTopic(await getOrCreateTopic()); return true; } catch { return false; }
-}
+  const subscription = Notifications.addNotificationResponseReceivedListener((response) => {
+    const data = response.notification.request.content.data as Record<string, unknown> | undefined;
+    const chatId = typeof data?.chatId === 'string' ? data.chatId : '';
+    if (chatId) onOpenChat(chatId);
+  });
 
-export async function openNtfySubscription(): Promise<boolean> {
-  if (!NTFY_HOST) return false;
-  const topic = await getOrCreateTopic();
-  const url = `ntfy://${NTFY_HOST}/${topic}`;
-  const can = await Linking.canOpenURL(url).catch(() => false);
-  if (!can) return false;
-  try { await Linking.openURL(url); return true; } catch { return false; }
-}
-
-export async function isNtfyInstalled(): Promise<boolean> {
-  if (!NTFY_HOST) return false;
-  const topic = await getOrCreateTopic();
-  return Linking.canOpenURL(`ntfy://${NTFY_HOST}/${topic}`).catch(() => false);
+  return () => subscription.remove();
 }

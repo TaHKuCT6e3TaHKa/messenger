@@ -354,6 +354,11 @@ export function apiRegisterPushTopic(topic: string) {
   return request<{ ok: true }>('/api/push/register', { method: 'POST', body: { topic } });
 }
 
+// FCM-токен устройства для push-уведомлений.
+export function apiRegisterPushToken(token: string) {
+  return request<{ ok: true }>('/api/push/fcm', { method: 'POST', body: { token } });
+}
+
 export type UploadResult = { id: string; name: string; mime: string; size: number; url?: string };
 
 export function apiUploadFile(

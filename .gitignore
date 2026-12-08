@@ -12,6 +12,10 @@ web-build/
 .env.*.local
 !.env.example
 
+# Конфиг Firebase: передаётся в CI через секрет, в репозиторий не попадает
+app/google-services.json
+firebase-service-account.json
+
 # Нативные проекты генерируются через `expo prebuild`
 app/android/
 app/ios/

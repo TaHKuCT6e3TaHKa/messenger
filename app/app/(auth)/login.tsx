@@ -14,7 +14,7 @@ import { useRouter } from 'expo-router';
 import { apiLogin } from '../../src/api';
 import { saveAuth } from '../../src/auth';
 import { connectSocket } from '../../src/socket';
-import { registerPushTopic } from '../../src/push';
+import { ensurePushRegistered } from '../../src/push';
 import { useTheme } from '../../src/theme';
 
 export default function LoginScreen() {
@@ -38,7 +38,7 @@ export default function LoginScreen() {
       await saveAuth(token, user);
       connectSocket(token);
       // Регистрация топика не должна задерживать переход.
-      registerPushTopic().catch(() => {});
+      ensurePushRegistered().catch(() => {});
       router.replace('/(main)/chats');
     } catch (e) {
       setError((e as Error).message);

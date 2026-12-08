@@ -17,7 +17,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { apiGetChats, apiUpdateChatSettings, ChatSummary, Message, absoluteUrl } from '../../src/api';
 import { getToken, getUser, User } from '../../src/auth';
 import { connectSocket } from '../../src/socket';
-import { registerPushTopic } from '../../src/push';
+import { ensurePushRegistered } from '../../src/push';
 import { useTheme, Theme } from '../../src/theme';
 import { formatDate, formatTime, isSameDay } from '../../src/format';
 
@@ -237,7 +237,7 @@ export default function ChatsScreen() {
         socket.off('chat:updated', onChatUpdated);
       };
 
-      registerPushTopic().catch(() => {});
+      ensurePushRegistered().catch(() => {});
     })();
 
     return () => {
