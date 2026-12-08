@@ -51,11 +51,29 @@ export function setupNotificationHandling(onOpenChat: (chatId: string) => void):
     }),
   });
 
-  const subscription = Notifications.addNotificationResponseReceivedListener((response) => {
+  // Один и тот же ответ может прийти дважды: из слушателя и из «последнего ответа».
+  const handled = new Set<string>();
+
+  const handle = (response: Notifications.NotificationResponse | null) => {
+    if (!response) return;
+    const id = response.notification.request.identifier;
+    if (handled.has(id)) return;
+    handled.add(id);
+
     const data = response.notification.request.content.data as Record<string, unknown> | undefined;
     const chatId = typeof data?.chatId === 'string' ? data.chatId : '';
     if (chatId) onOpenChat(chatId);
-  });
+  };
+
+  const subscription = Notifications.addNotificationResponseReceivedListener(handle);
+
+  // Холодный старт: приложение запущено тапом по уведомлению — слушатель ещё не был подписан.
+  Notifications.getLastNotificationResponseAsync()
+    .then((response) => {
+      handle(response);
+      return Notifications.clearLastNotificationResponseAsync();
+    })
+    .catch(() => {});
 
   return () => subscription.remove();
 }

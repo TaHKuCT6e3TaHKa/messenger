@@ -26,13 +26,16 @@ function RootContent() {
 
   // Нажатие на push-уведомление открывает нужный чат.
   useEffect(() => {
-    const dispose = setupNotificationHandling(async (chatId) => {
-      const token = await getToken();
-      if (!token) {
-        router.replace('/(auth)/login');
-        return;
-      }
-      router.push(`/chat/${chatId}`);
+    const dispose = setupNotificationHandling((chatId) => {
+      // Небольшая задержка нужна при холодном старте: навигация монтируется после первого рендера.
+      setTimeout(async () => {
+        const token = await getToken();
+        if (!token) {
+          router.replace('/(auth)/login');
+          return;
+        }
+        router.push(`/chat/${chatId}`);
+      }, 400);
     });
     return dispose;
   }, [router]);
