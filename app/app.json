@@ -1,14 +1,17 @@
 {
   "expo": {
-    "name": "Мессенджер",
+    "name": "Нора",
     "slug": "messenger",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "orientation": "portrait",
     "scheme": "messenger",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
+    "icon": "./assets/icon.png",
     "splash": {
-      "backgroundColor": "#ffffff"
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#2563EB"
     },
     "ios": {
       "bundleIdentifier": "com.pavel.messenger",
@@ -17,7 +20,7 @@
     },
     "android": {
       "package": "com.pavel.messenger",
-      "versionCode": 1,
+      "versionCode": 2,
       "softwareKeyboardLayoutMode": "resize",
       "googleServicesFile": "./google-services.json",
       "permissions": [
@@ -25,7 +28,9 @@
         "android.permission.POST_NOTIFICATIONS"
       ],
       "adaptiveIcon": {
-        "backgroundColor": "#ffffff"
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#2563EB",
+        "monochromeImage": "./assets/adaptive-icon-mono.png"
       }
     },
     "plugins": [

@@ -52,7 +52,7 @@ export default function LoginScreen() {
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <View style={s.box}>
-        <Text style={[s.title, { color: theme.text }]}>Мессенджер</Text>
+        <Text style={[s.title, { color: theme.text }]}>Нора</Text>
         <Text style={[s.subtitle, { color: theme.subText }]}>Вход</Text>
 
         <TextInput
