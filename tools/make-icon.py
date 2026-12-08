@@ -97,11 +97,13 @@ def draw_scene(with_background: bool, monochrome: bool = False) -> Image.Image:
 
 
 def draw_adaptive(monochrome: bool = False) -> Image.Image:
-    """Передний слой adaptive icon: арт в безопасной зоне (66 %), фон прозрачный."""
+    """Передний слой adaptive icon: арт в безопасной зоне (~70 %), фон прозрачный."""
     art = draw_scene(with_background=False, monochrome=monochrome)
-    scaled = art.resize((920, 920), Image.LANCZOS)
+    side = int(W * 0.70)
+    scaled = art.resize((side, side), Image.LANCZOS)
     canvas = Image.new("RGBA", (W, W), (0, 0, 0, 0))
-    canvas.alpha_composite(scaled, ((W - 920) // 2, (W - 920) // 2))
+    offset = (W - side) // 2
+    canvas.alpha_composite(scaled, (offset, offset))
     return canvas
 
 
