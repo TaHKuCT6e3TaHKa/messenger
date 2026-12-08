@@ -311,6 +311,43 @@ tailscale funnel --bg 3000  # снова опубликовать
 
 Скрипты, оставшиеся от попыток (можно удалить, если не нужны): `deploy/start-laptop.ps1`, `deploy/start-laptop.cmd`, `deploy/start-cloudflare.ps1`, `deploy/start-cloudflare.cmd`.
 
+## Push-уведомления (Firebase Cloud Messaging)
+
+Приложение получает push без установки отдельного клиента: `expo-notifications` регистрирует FCM-токен устройства, сервер отправляет сообщение через FCM HTTP v1.
+
+### Firebase
+
+1. В Firebase Console создай Android-приложение с пакетом **`com.pavel.messenger`** (именно этот пакет указан в `app/app.json`; чужой пакет даст ошибку `No matching client found for package name`).
+2. Скачай `google-services.json`.
+3. В CI конфиг передаётся секретом: GitHub → Settings → Secrets and variables → Actions → `GOOGLE_SERVICES_JSON` (вставить содержимое файла). В репозиторий файл не коммитится — `.gitignore`.
+4. Для сервера: Project settings → Service accounts → **Generate new private key**. Из JSON нужны `project_id`, `client_email`, `private_key`.
+
+### Сервер
+
+В `backend/.env`:
+
+```ini
+FCM_PROJECT_ID=messengerapp-xxxxx
+FCM_CLIENT_EMAIL=firebase-adminsdk-xxxxx@messengerapp-xxxxx.iam.gserviceaccount.com
+FCM_PRIVATE_KEY=-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----\n
+```
+
+`FCM_PRIVATE_KEY` — одной строкой, переводы строк заменены на `\n` (конфиг сам развернёт их обратно). Перезапустить backend.
+
+### Как работает
+
+- приложение при входе и открытии чатов запрашивает разрешение на уведомления, получает FCM-токен и отправляет его на `POST /api/push/fcm` (таблица `push_tokens`, у пользователя может быть несколько устройств);
+- при новом сообщении сервер проверяет: получатель **не онлайн** и чат **не замьючен** — тогда отправляет FCM-сообщение с `chatId` в `data`;
+- тап по уведомлению открывает нужный чат, в том числе при холодном старте (`getLastNotificationResponseAsync`);
+- протухшие токены (`UNREGISTERED`, `INVALID_ARGUMENT`) удаляются автоматически.
+
+### Проверка
+
+1. Установить APK, войти, разрешить уведомления.
+2. Свернуть приложение (именно свернуть, не «остановить» — после `force-stop` Android не доставляет FCM).
+3. Подождать ~60–90 секунд, пока сервер снимет presence.
+4. Отправить сообщение с другого аккаунта — уведомление должно появиться в шторке.
+
 ## Вариант: старый телефон на Termux (0 ₽)
 
 Подойдёт любой телефон с Android 7+ и 2 ГБ RAM; Redmi Note 10s (Helio G95, 6 ГБ) — с большим запасом. Потребление 2–3 Вт против 30–60 Вт у ноутбука.
