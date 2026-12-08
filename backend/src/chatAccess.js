@@ -53,9 +53,31 @@ function resolveLegacyDmMembers(body) {
  *          |{type:'dm', id:string, members:[string,string]}
  *          |null}
  */
+// Идентификаторы групп: исторический 'group' и новые 'grp_<nanoid>'.
+const GROUP_PREFIX = 'grp_';
+
+function isGroupChatId(chatId) {
+  return typeof chatId === 'string' && (chatId === 'group' || chatId.startsWith(GROUP_PREFIX));
+}
+
+const groupMemberStmt = db.prepare('SELECT user_id FROM group_members WHERE group_id = ?');
+const groupRoleStmt = db.prepare('SELECT role FROM group_members WHERE group_id = ? AND user_id = ?');
+
+function groupMemberIds(chatId) {
+  return groupMemberStmt.all(chatId).map((row) => row.user_id);
+}
+
+function groupRole(chatId, uid) {
+  return groupRoleStmt.get(chatId, uid)?.role ?? null;
+}
+
+function isGroupMember(chatId, uid) {
+  return !!groupRoleStmt.get(chatId, uid);
+}
+
 function parseChatId(chatId) {
   if (typeof chatId !== 'string') return null;
-  if (chatId === 'group') return { type: 'group', id: 'group', members: null };
+  if (isGroupChatId(chatId)) return { type: 'group', id: chatId, members: null };
   if (!chatId.startsWith('dm_')) return null;
 
   const body = chatId.slice(3);
@@ -76,7 +98,8 @@ function parseChatId(chatId) {
 function canAccess(uid, chatId) {
   const parsed = parseChatId(chatId);
   if (!parsed) return false;
-  if (parsed.type === 'group') return true;
+  // В группе доступ есть только у участника: членство ведётся в group_members.
+  if (parsed.type === 'group') return isGroupMember(chatId, uid);
   return parsed.members.includes(uid);
 }
 
@@ -108,4 +131,16 @@ function findReadableUpload(uid, fileId) {
   return null;
 }
 
-module.exports = { parseChatId, dmChatId, dmPeer, canAccess, findReadableUpload, DM_SEP };
+module.exports = {
+  parseChatId,
+  dmChatId,
+  dmPeer,
+  canAccess,
+  findReadableUpload,
+  isGroupChatId,
+  groupMemberIds,
+  groupRole,
+  isGroupMember,
+  DM_SEP,
+  GROUP_PREFIX,
+};

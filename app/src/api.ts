@@ -21,7 +21,7 @@ export function setUnauthorizedHandler(handler: (() => void) | null) {
 const DEFAULT_TIMEOUT_MS = 15_000;
 
 type RequestOptions = {
-  method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
   auth?: boolean;
   timeoutMs?: number;
@@ -94,9 +94,12 @@ export type Contact = User & {
 export type MessageType = 'text' | 'image' | 'video' | 'file' | 'audio';
 export type MessageStatus = 'sending' | 'sent' | 'read' | 'failed';
 
+export type Reaction = { emoji: string; count: number; mine: boolean };
+
 export type Message = {
   id: string;
   clientId?: string;
+  albumId?: string;
   senderId: string;
   senderName: string;
   senderAvatarId: string | null;
@@ -109,12 +112,19 @@ export type Message = {
   fileName?: string | null;
   fileMime?: string | null;
   fileSize?: number | null;
+  fileWidth?: number | null;
+  fileHeight?: number | null;
   // Локальный URI выбранного файла: позволяет показать превью сразу,
   // не дожидаясь загрузки на сервер и обратного скачивания.
   localUri?: string | null;
   duration?: number;
   replyToId: string | null;
   replyTo: { senderName: string; text: string } | null;
+  editedAt?: number | null;
+  forwardFromId?: string | null;
+  forwardFromName?: string | null;
+  pinnedAt?: number | null;
+  reactions?: Reaction[];
   status: MessageStatus;
   createdAt: number;
   error?: string;
@@ -128,8 +138,36 @@ export type MediaItem = {
   fileName: string | null;
   fileMime: string | null;
   fileSize: number | null;
+  fileWidth?: number | null;
+  fileHeight?: number | null;
   createdAt: number;
   senderName: string;
+};
+
+export type ChatSummary = {
+  id: string;
+  type: 'group' | 'dm';
+  name: string;
+  avatarId: string | null;
+  avatarUrl: string | null;
+  peerId: string | null;
+  online: boolean;
+  lastSeen: number;
+  unread: number;
+  lastActivityAt: number;
+  pinned?: boolean;
+  muted?: boolean;
+  archived?: boolean;
+  lastMessage: {
+    id: string;
+    type: MessageType;
+    text: string | null;
+    preview: string;
+    senderId: string;
+    senderName: string;
+    createdAt: number;
+    isMine: boolean;
+  } | null;
 };
 
 export type ChatMember = {
@@ -138,8 +176,11 @@ export type ChatMember = {
   avatarId: string | null;
   avatarUrl: string | null;
   isAdmin?: boolean;
+  role?: GroupRole;
   online: boolean;
 };
+
+export type GroupRole = 'owner' | 'admin' | 'member';
 
 export type ChatInfo = {
   type: 'group' | 'dm';
@@ -151,7 +192,12 @@ export type ChatInfo = {
   avatarId: string | null;
   avatarUrl: string | null;
   online?: boolean;
+  lastSeen?: number;
+  peerId?: string | null;
   canEdit: boolean;
+  myRole?: GroupRole;
+  canManageMembers?: boolean;
+  canDelete?: boolean;
   members?: ChatMember[];
 };
 
@@ -212,6 +258,98 @@ export function apiGetChatMedia(chatId: string) {
   return request<MediaItem[]>(`/api/chats/${encodeURIComponent(chatId)}/media`);
 }
 
+// Список чатов: последнее сообщение и непрочитанные.
+export function apiGetChats() {
+  return request<ChatSummary[]>('/api/chats');
+}
+
+// Личные настройки чата: закрепить, отключить уведомления, в архив.
+export function apiUpdateChatSettings(
+  chatId: string,
+  patch: { pinned?: boolean; muted?: boolean; archived?: boolean },
+) {
+  return request<{ ok: true; pinned: number; muted: number; archived: number }>(
+    `/api/chats/${encodeURIComponent(chatId)}/settings`,
+    { method: 'PUT', body: patch },
+  );
+}
+
+// Закреплённые сообщения чата.
+export function apiGetPinned(chatId: string) {
+  return request<Message[]>(`/api/messages/${encodeURIComponent(chatId)}/pinned`);
+}
+
+// Поиск: по всем чатам или по одному.
+export function apiSearch(query: string, chatId?: string) {
+  const params = new URLSearchParams({ q: query });
+  if (chatId) params.set('chatId', chatId);
+  return request<Message[]>(`/api/search?${params.toString()}`);
+}
+
+// --- Группы ---
+
+export function apiCreateGroup(body: {
+  name: string;
+  description?: string;
+  avatarId?: string | null;
+  memberIds?: string[];
+}) {
+  return request<ChatInfo>('/api/groups', { method: 'POST', body });
+}
+
+export function apiUpdateGroupInfo(
+  chatId: string,
+  patch: { name?: string; description?: string; avatarId?: string | null },
+) {
+  return request<ChatInfo>(`/api/groups/${encodeURIComponent(chatId)}`, { method: 'PUT', body: patch });
+}
+
+export function apiAddGroupMember(chatId: string, userId: string) {
+  return request<ChatInfo>(`/api/groups/${encodeURIComponent(chatId)}/members`, {
+    method: 'POST',
+    body: { userId },
+  });
+}
+
+export function apiRemoveGroupMember(chatId: string, userId: string) {
+  return request<ChatInfo>(
+    `/api/groups/${encodeURIComponent(chatId)}/members/${encodeURIComponent(userId)}`,
+    { method: 'DELETE' },
+  );
+}
+
+export function apiSetGroupRole(chatId: string, userId: string, role: 'admin' | 'member') {
+  return request<ChatInfo>(
+    `/api/groups/${encodeURIComponent(chatId)}/members/${encodeURIComponent(userId)}`,
+    { method: 'PATCH', body: { role } },
+  );
+}
+
+export function apiLeaveGroup(chatId: string) {
+  return request<{ ok: true; deleted?: boolean }>(
+    `/api/groups/${encodeURIComponent(chatId)}/leave`,
+    { method: 'POST' },
+  );
+}
+
+export function apiDeleteGroup(chatId: string) {
+  return request<{ ok: true }>(`/api/groups/${encodeURIComponent(chatId)}`, { method: 'DELETE' });
+}
+
+export function apiCreateGroupInvite(chatId: string) {
+  return request<{ code: string; link: string }>(
+    `/api/groups/${encodeURIComponent(chatId)}/invites`,
+    { method: 'POST' },
+  );
+}
+
+export function apiJoinGroup(code: string) {
+  return request<{ chatId: string; name: string }>('/api/groups/join', {
+    method: 'POST',
+    body: { code },
+  });
+}
+
 export function apiRegisterPushTopic(topic: string) {
   return request<{ ok: true }>('/api/push/register', { method: 'POST', body: { topic } });
 }
@@ -223,6 +361,7 @@ export function apiUploadFile(
   name: string,
   mime: string,
   onProgress?: (progress: number) => void,
+  dimensions?: { width: number; height: number },
   timeoutMs = 120_000,
 ): Promise<UploadResult> {
   return new Promise(async (resolve, reject) => {
@@ -276,6 +415,12 @@ export function apiUploadFile(
     xhr.onabort = () => fail('Загрузка отменена');
 
     const form = new FormData();
+    // Размеры передаём до файла: сервер сохранит их в загрузке, чтобы собеседник
+    // увидел правильные пропорции без дополнительного запроса за размером.
+    if (dimensions) {
+      form.append('width', String(Math.round(dimensions.width)));
+      form.append('height', String(Math.round(dimensions.height)));
+    }
     form.append('file', { uri, name, type: mime } as any);
     xhr.send(form);
   });

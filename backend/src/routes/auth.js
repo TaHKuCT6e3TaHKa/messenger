@@ -5,14 +5,23 @@ const { nanoid } = require('nanoid');
 const db = require('../db');
 const { JWT_SECRET, TOKEN_TTL } = require('../config');
 const { createRateLimiter } = require('../middlewares/rateLimit');
+const { REGISTRATION_OPEN } = require('../config');
 const { publicUser } = require('../serialize');
 
 const router = express.Router();
 
-const authLimiter = createRateLimiter({
+// Два лимита: по IP (за туннелем все запросы приходят с 127.0.0.1, поэтому общий
+// порог выше) и по логину — он и защищает от перебора конкретного аккаунта.
+const authIpLimiter = createRateLimiter({
+  windowMs: 60_000,
+  max: 60,
+  message: 'Слишком много попыток входа, попробуйте через минуту',
+});
+const authUserLimiter = createRateLimiter({
   windowMs: 60_000,
   max: 10,
   message: 'Слишком много попыток входа, попробуйте через минуту',
+  keyFn: (req) => `user:${String(req.body?.username || '').toLowerCase()}`,
 });
 
 const USERNAME_RE = /^[a-zA-Z0-9_]{3,32}$/;
@@ -41,7 +50,8 @@ function validateCredentials(username, password) {
   return null;
 }
 
-router.post('/register', authLimiter, async (req, res) => {
+router.post('/register', authIpLimiter, authUserLimiter, async (req, res) => {
+  if (!REGISTRATION_OPEN) return res.status(403).json({ error: 'Регистрация закрыта' });
   const { username, password, displayName } = req.body || {};
   const error = validateCredentials(username, password);
   if (error) return res.status(400).json({ error });
@@ -57,6 +67,11 @@ router.post('/register', authLimiter, async (req, res) => {
     db.prepare(`INSERT INTO users (id, username, password_hash, display_name, is_admin, created_at)
                 VALUES (?, ?, ?, ?, ?, ?)`)
       .run(id, uname, hash, name, isFirstUser ? 1 : 0, Date.now());
+
+    // Новый пользователь сразу участник общего чата.
+    db.prepare(`INSERT OR IGNORE INTO group_members (group_id, user_id, role, joined_at)
+                VALUES ('group', ?, ?, ?)`)
+      .run(id, isFirstUser ? 'admin' : 'member', Date.now());
   } catch (e) {
     // Раньше гонка двух регистраций давала 500 вместо понятного 400.
     if (/UNIQUE/i.test(e.message)) return res.status(400).json({ error: 'логин занят' });
@@ -67,7 +82,7 @@ router.post('/register', authLimiter, async (req, res) => {
   res.json({ token: signToken(user), user: publicUser(user) });
 });
 
-router.post('/login', authLimiter, async (req, res) => {
+router.post('/login', authIpLimiter, authUserLimiter, async (req, res) => {
   const { username, password } = req.body || {};
   if (typeof username !== 'string' || typeof password !== 'string' || !username || !password) {
     return res.status(400).json({ error: 'нужны логин и пароль' });

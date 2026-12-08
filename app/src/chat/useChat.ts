@@ -6,7 +6,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getToken } from '../auth';
-import { apiGetMessages, Message, MessageType } from '../api';
+import { apiGetMessages, apiGetPinned, Message, MessageType } from '../api';
 import { connectSocket, getSocket } from '../socket';
 
 const PAGE_SIZE = 30;
@@ -23,10 +23,12 @@ export type SendInput = {
   fileName?: string | null;
   fileMime?: string | null;
   fileSize?: number | null;
+  fileWidth?: number | null;
+  fileHeight?: number | null;
   duration?: number;
   localUri?: string | null;
-  // Повтор использует исходный clientId — сервер по нему поймёт, что это не новое
-  // сообщение, а повторная попытка после потерянного ack.
+  // Фото, отправленные одним альбомом, получают общий albumId.
+  albumId?: string;
   clientId?: string;
   replyToId?: string | null;
   replyToPreview?: { senderName: string; text: string } | null;
@@ -51,6 +53,7 @@ export function useChat(chatId: string, meId: string) {
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [hasMore, setHasMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pinned, setPinned] = useState<Message[]>([]);
 
   const meRef = useRef(meId);
   meRef.current = meId;
@@ -89,6 +92,18 @@ export function useChat(chatId: string, meId: string) {
     };
   }, [chatId]);
 
+  const loadPinned = useCallback(async () => {
+    try {
+      setPinned(await apiGetPinned(chatId));
+    } catch {
+      // Закреплённые не критичны: баннер просто не покажется.
+    }
+  }, [chatId]);
+
+  useEffect(() => {
+    loadPinned();
+  }, [loadPinned]);
+
   // Подписки на сокет: сначала пробуем существующее соединение, иначе подключаемся.
   useEffect(() => {
     let cancelled = false;
@@ -124,10 +139,46 @@ export function useChat(chatId: string, meId: string) {
         setMessages((previous) => previous.filter((message) => message.id !== messageId));
       };
 
+      const onEdited = ({ messageId, text: newText, editedAt }: { messageId: string; text: string; editedAt: number }) => {
+        setMessages((previous) =>
+          previous.map((message) => (message.id === messageId ? { ...message, text: newText, editedAt } : message)),
+        );
+      };
+
+      const onReaction = ({
+        messageId,
+        reactions,
+      }: {
+        messageId: string;
+        reactions: Message['reactions'];
+      }) => {
+        setMessages((previous) =>
+          previous.map((message) => (message.id === messageId ? { ...message, reactions } : message)),
+        );
+      };
+
+      const onPinned = ({
+        messageId,
+        pinned: isPinned,
+        pinnedAt,
+      }: {
+        messageId: string;
+        pinned: boolean;
+        pinnedAt: number | null;
+      }) => {
+        setMessages((previous) =>
+          previous.map((message) => (message.id === messageId ? { ...message, pinnedAt } : message)),
+        );
+        void loadPinned();
+      };
+
       socket.on('connect', joinRoom);
       socket.on('message:new', onNew);
       socket.on('messages:read', onRead);
       socket.on('message:deleted', onDeleted);
+      socket.on('message:edited', onEdited);
+      socket.on('message:reaction', onReaction);
+      socket.on('message:pinned', onPinned);
       if (socket.connected) joinRoom();
 
       return () => {
@@ -135,6 +186,9 @@ export function useChat(chatId: string, meId: string) {
         socket.off('message:new', onNew);
         socket.off('messages:read', onRead);
         socket.off('message:deleted', onDeleted);
+        socket.off('message:edited', onEdited);
+        socket.off('message:reaction', onReaction);
+        socket.off('message:pinned', onPinned);
       };
     };
 
@@ -190,6 +244,7 @@ export function useChat(chatId: string, meId: string) {
       const optimistic: Message = {
         id: clientId,
         clientId,
+        albumId: input.albumId,
         senderId: meRef.current,
         senderName: 'Вы',
         senderAvatarId: null,
@@ -202,6 +257,8 @@ export function useChat(chatId: string, meId: string) {
         fileName: input.fileName ?? null,
         fileMime: input.fileMime ?? null,
         fileSize: input.fileSize ?? null,
+        fileWidth: input.fileWidth ?? null,
+        fileHeight: input.fileHeight ?? null,
         duration: input.duration ?? 0,
         replyToId: input.replyToId ?? null,
         replyTo: input.replyToPreview ?? null,
@@ -258,7 +315,15 @@ export function useChat(chatId: string, meId: string) {
         }
         try {
           const recent = await apiGetMessages(chatId, { limit: 20 });
-          const found = recent.find((message) => message.clientId === clientId);
+          // clientId есть только на обновлённом сервере, поэтому для медиа
+          // дополнительно сверяем по fileId — так работает и со старой версией.
+          const found =
+            recent.find((message) => message.clientId === clientId) ??
+            (input.fileId
+              ? recent.find(
+                  (message) => message.fileId === input.fileId && message.senderId === meRef.current,
+                )
+              : undefined);
           if (settled) return;
           if (found) {
             settled = true;
@@ -286,6 +351,7 @@ export function useChat(chatId: string, meId: string) {
         duration: input.duration,
         replyToId: input.replyToId ?? null,
         clientId,
+        albumId: input.albumId,
       };
 
       const socket = getSocket();
@@ -341,6 +407,8 @@ export function useChat(chatId: string, meId: string) {
         fileName: message.fileName,
         fileMime: message.fileMime,
         fileSize: message.fileSize,
+        fileWidth: message.fileWidth,
+        fileHeight: message.fileHeight,
         duration: message.duration,
         clientId: message.clientId,
         replyToId: message.replyToId,
@@ -354,8 +422,21 @@ export function useChat(chatId: string, meId: string) {
     getSocket()?.emit('message:delete', { messageId, forEveryone });
   }, []);
 
+  const editMessage = useCallback((messageId: string, newText: string) => {
+    getSocket()?.emit('message:edit', { messageId, text: newText });
+  }, []);
+
+  const reactToMessage = useCallback((messageId: string, emoji: string) => {
+    getSocket()?.emit('message:react', { messageId, emoji });
+  }, []);
+
+  const pinMessage = useCallback((messageId: string, isPinned: boolean) => {
+    getSocket()?.emit('message:pin', { messageId, pinned: isPinned });
+  }, []);
+
   return {
     messages,
+    pinned,
     loading,
     loadingOlder,
     hasMore,
@@ -365,5 +446,9 @@ export function useChat(chatId: string, meId: string) {
     send,
     retry,
     deleteMessage,
+    editMessage,
+    reactToMessage,
+    pinMessage,
+    reloadPinned: loadPinned,
   };
 }

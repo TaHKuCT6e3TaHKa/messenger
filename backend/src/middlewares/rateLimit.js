@@ -2,7 +2,7 @@
 // Задача — не дать перебирать пароли и заливать файлы пачками; для одного инстанса
 // этого достаточно (при нескольких инстансах нужен общий стор, например Redis).
 
-function createRateLimiter({ windowMs = 60_000, max = 60, message = 'Слишком много запросов, попробуйте позже' } = {}) {
+function createRateLimiter({ windowMs = 60_000, max = 60, message = 'Слишком много запросов, попробуйте позже', keyFn } = {}) {
   const hits = new Map(); // key -> { count, resetAt }
 
   const timer = setInterval(() => {
@@ -19,7 +19,9 @@ function createRateLimiter({ windowMs = 60_000, max = 60, message = 'Слишк�
   }
 
   function middleware(req, res, next) {
-    const key = `${req.ip || req.socket?.remoteAddress || 'unknown'}|${req.baseUrl || ''}${req.path || ''}`;
+    const key = keyFn
+      ? keyFn(req)
+      : `${req.ip || req.socket?.remoteAddress || 'unknown'}|${req.baseUrl || ''}${req.path || ''}`;
     const now = Date.now();
     let entry = hits.get(key);
     if (!entry || entry.resetAt <= now) {

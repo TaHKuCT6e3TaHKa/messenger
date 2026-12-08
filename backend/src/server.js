@@ -7,12 +7,16 @@ const { Server } = require('socket.io');
 const app = require('./app');
 const db = require('./db');
 const { initSockets } = require('./sockets');
+const { setIo } = require('./io');
 
 const server = http.createServer(app);
 const io = new Server(server, {
   cors: { origin: CORS_ORIGINS, methods: ['GET', 'POST'] },
   maxHttpBufferSize: 1e7,
 });
+
+// Маршруты групп сообщают клиентам об изменениях состава через HTTP.
+setIo(io);
 
 initSockets(io);
 

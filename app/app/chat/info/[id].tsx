@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  FlatList,
   Image,
   Modal,
   ScrollView,
@@ -14,15 +15,40 @@ import {
 import { router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
+import * as Clipboard from 'expo-clipboard';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { apiGetChatInfo, apiGetChatMedia, apiUpdateGroup, apiUploadFile, absoluteUrl, ChatInfo, MediaItem } from '../../../src/api';
+import {
+  apiAddGroupMember,
+  apiCreateGroupInvite,
+  apiDeleteGroup,
+  apiGetChatInfo,
+  apiGetChatMedia,
+  apiGetUsers,
+  apiLeaveGroup,
+  apiRemoveGroupMember,
+  apiSetGroupRole,
+  apiUpdateGroupInfo,
+  apiUploadFile,
+  absoluteUrl,
+  ChatInfo,
+  ChatMember,
+  Contact,
+  MediaItem,
+} from '../../../src/api';
 import { useTheme } from '../../../src/theme';
 import { downloadAndShare } from '../../../src/download';
-import { formatFileSize } from '../../../src/format';
+import { formatFileSize, formatLastSeen } from '../../../src/format';
+import { getSocket } from '../../../src/socket';
 import { ImageViewer } from '../../../src/chat/ImageViewer';
 
 type Tab = 'photos' | 'videos' | 'files';
+
+function roleLabel(role?: string): string {
+  if (role === 'owner') return 'владелец';
+  if (role === 'admin') return 'админ';
+  return 'участник';
+}
 
 export default function ChatInfoScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -44,6 +70,9 @@ export default function ChatInfoScreen() {
   const [editAvatarId, setEditAvatarId] = useState<string | null>(null);
   const [editAvatarUrl, setEditAvatarUrl] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [memberTarget, setMemberTarget] = useState<ChatMember | null>(null);
+  const [addMemberVisible, setAddMemberVisible] = useState(false);
+  const [availableUsers, setAvailableUsers] = useState<Contact[]>([]);
 
   const loadData = useCallback(async () => {
     try {
@@ -63,6 +92,33 @@ export default function ChatInfoScreen() {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  // Онлайн-статус и «был(а) …» обновляем живьём.
+  useEffect(() => {
+    const socket = getSocket();
+    if (!socket) return undefined;
+    const onPresence = ({ userId, online }: { userId: string; online: boolean }) => {
+      setInfo((previous) => {
+        if (!previous) return previous;
+        if (previous.type === 'dm' && previous.peerId === userId) {
+          return { ...previous, online, lastSeen: online ? previous.lastSeen : Date.now() };
+        }
+        if (previous.type === 'group' && previous.members) {
+          return {
+            ...previous,
+            members: previous.members.map((member) =>
+              member.id === userId ? { ...member, online } : member,
+            ),
+          };
+        }
+        return previous;
+      });
+    };
+    socket.on('presence', onPresence);
+    return () => {
+      socket.off('presence', onPresence);
+    };
+  }, []);
 
   const photos = useMemo(
     () =>
@@ -99,7 +155,11 @@ export default function ChatInfoScreen() {
     }
     setSaving(true);
     try {
-      await apiUpdateGroup(editName.trim(), editDescription.trim(), editAvatarId);
+      await apiUpdateGroupInfo(chatId, {
+        name: editName.trim(),
+        description: editDescription.trim(),
+        avatarId: editAvatarId,
+      });
       setEditVisible(false);
       await loadData();
     } catch (e) {
@@ -108,6 +168,101 @@ export default function ChatInfoScreen() {
       setSaving(false);
     }
   }, [editAvatarId, editDescription, editName, loadData]);
+
+  // --- управление группой ---
+  const openAddMember = useCallback(async () => {
+    setAddMemberVisible(true);
+    try {
+      const users = await apiGetUsers();
+      const memberIds = new Set((info?.members ?? []).map((member) => member.id));
+      setAvailableUsers(users.filter((user) => !memberIds.has(user.id)));
+    } catch {
+      setAvailableUsers([]);
+    }
+  }, [info]);
+
+  const addMember = useCallback(
+    async (userId: string) => {
+      try {
+        const updated = await apiAddGroupMember(chatId, userId);
+        setInfo(updated);
+        setAddMemberVisible(false);
+      } catch (e) {
+        Alert.alert('Ошибка', (e as Error).message);
+      }
+    },
+    [chatId],
+  );
+
+  const removeMember = useCallback(
+    async (userId: string) => {
+      setMemberTarget(null);
+      try {
+        setInfo(await apiRemoveGroupMember(chatId, userId));
+      } catch (e) {
+        Alert.alert('Ошибка', (e as Error).message);
+      }
+    },
+    [chatId],
+  );
+
+  const changeRole = useCallback(
+    async (userId: string, role: 'admin' | 'member') => {
+      setMemberTarget(null);
+      try {
+        setInfo(await apiSetGroupRole(chatId, userId, role));
+      } catch (e) {
+        Alert.alert('Ошибка', (e as Error).message);
+      }
+    },
+    [chatId],
+  );
+
+  const shareInvite = useCallback(async () => {
+    try {
+      const invite = await apiCreateGroupInvite(chatId);
+      await Clipboard.setStringAsync(invite.link);
+      Alert.alert('Ссылка скопирована', `${invite.link}\n\nОтправьте её тому, кого хотите пригласить.`);
+    } catch (e) {
+      Alert.alert('Ошибка', (e as Error).message);
+    }
+  }, [chatId]);
+
+  const leaveGroup = useCallback(() => {
+    Alert.alert('Выйти из группы?', 'Вы перестанете получать сообщения.', [
+      { text: 'Отмена', style: 'cancel' },
+      {
+        text: 'Выйти',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await apiLeaveGroup(chatId);
+            router.replace('/(main)/chats');
+          } catch (e) {
+            Alert.alert('Ошибка', (e as Error).message);
+          }
+        },
+      },
+    ]);
+  }, [chatId]);
+
+  const deleteGroup = useCallback(() => {
+    Alert.alert('Удалить группу?', 'Группа исчезнет у всех участников.', [
+      { text: 'Отмена', style: 'cancel' },
+      {
+        text: 'Удалить',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await apiDeleteGroup(chatId);
+            router.replace('/(main)/chats');
+          } catch (e) {
+            Alert.alert('Ошибка', (e as Error).message);
+          }
+        },
+      },
+    ]);
+  }, [chatId]);
 
   if (!info) {
     return (
@@ -187,6 +342,11 @@ export default function ChatInfoScreen() {
           {info.type === 'dm' && (
             <Text style={{ fontSize: 14, color: theme.icon, marginTop: 2 }}>@{info.username}</Text>
           )}
+          {info.type === 'dm' && (
+            <Text style={{ fontSize: 13, color: info.online ? theme.online : theme.subText, marginTop: 4 }}>
+              {info.online ? 'онлайн' : formatLastSeen(info.lastSeen ?? 0)}
+            </Text>
+          )}
           <Text style={{ fontSize: 14, color: theme.subText, textAlign: 'center', marginTop: 10 }}>
             {info.description || info.bio || 'Нет описания'}
           </Text>
@@ -194,16 +354,37 @@ export default function ChatInfoScreen() {
 
         {info.type === 'group' && (
           <View style={{ marginTop: 4 }}>
-            <Text style={{ fontSize: 16, fontWeight: 'bold', paddingHorizontal: 15, marginBottom: 10, color: theme.text }}>
-              Участники ({info.members?.length ?? 0})
-            </Text>
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                paddingHorizontal: 15,
+                marginBottom: 10,
+              }}
+            >
+              <Text style={{ fontSize: 16, fontWeight: 'bold', color: theme.text }}>
+                Участники ({info.members?.length ?? 0})
+              </Text>
+              {info.canManageMembers && (
+                <TouchableOpacity onPress={openAddMember} hitSlop={8}>
+                  <Ionicons name="person-add-outline" size={20} color={theme.icon} />
+                </TouchableOpacity>
+              )}
+            </View>
+
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={{ paddingHorizontal: 15, gap: 15, paddingVertical: 10 }}
             >
               {info.members?.map((member) => (
-                <View key={member.id} style={{ alignItems: 'center', width: 64 }}>
+                <TouchableOpacity
+                  key={member.id}
+                  style={{ alignItems: 'center', width: 64 }}
+                  disabled={!info.canManageMembers || member.role === 'owner'}
+                  onPress={() => setMemberTarget(member)}
+                >
                   <View
                     style={{
                       width: 50,
@@ -226,12 +407,71 @@ export default function ChatInfoScreen() {
                   <Text numberOfLines={1} style={{ fontSize: 12, color: theme.text, marginTop: 4 }}>
                     {member.displayName}
                   </Text>
-                  <Text style={{ fontSize: 10, color: member.online ? theme.online : theme.subText }}>
-                    {member.online ? 'онлайн' : 'оффлайн'}
+                  <Text
+                    style={{
+                      fontSize: 10,
+                      color: member.role === 'member' ? (member.online ? theme.online : theme.subText) : theme.icon,
+                    }}
+                  >
+                    {member.role === 'member' ? (member.online ? 'онлайн' : 'оффлайн') : roleLabel(member.role)}
                   </Text>
-                </View>
+                </TouchableOpacity>
               ))}
             </ScrollView>
+
+            <View style={{ marginTop: 10 }}>
+              {info.canManageMembers && (
+                <TouchableOpacity
+                  onPress={shareInvite}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 12,
+                    paddingHorizontal: 20,
+                    paddingVertical: 14,
+                    borderTopWidth: 1,
+                    borderTopColor: theme.border,
+                  }}
+                >
+                  <Ionicons name="link-outline" size={20} color={theme.icon} />
+                  <Text style={{ color: theme.text, fontSize: 16 }}>Пригласить по ссылке</Text>
+                </TouchableOpacity>
+              )}
+
+              <TouchableOpacity
+                onPress={leaveGroup}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 12,
+                  paddingHorizontal: 20,
+                  paddingVertical: 14,
+                  borderTopWidth: 1,
+                  borderTopColor: theme.border,
+                }}
+              >
+                <Ionicons name="exit-outline" size={20} color={theme.danger} />
+                <Text style={{ color: theme.danger, fontSize: 16 }}>Выйти из группы</Text>
+              </TouchableOpacity>
+
+              {info.canDelete && (
+                <TouchableOpacity
+                  onPress={deleteGroup}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 12,
+                    paddingHorizontal: 20,
+                    paddingVertical: 14,
+                    borderTopWidth: 1,
+                    borderTopColor: theme.border,
+                  }}
+                >
+                  <Ionicons name="trash-outline" size={20} color={theme.danger} />
+                  <Text style={{ color: theme.danger, fontSize: 16 }}>Удалить группу</Text>
+                </TouchableOpacity>
+              )}
+            </View>
           </View>
         )}
 
@@ -340,6 +580,133 @@ export default function ChatInfoScreen() {
         visible={viewerVisible}
         onClose={() => setViewerVisible(false)}
       />
+
+      {/* Действия с участником */}
+      <Modal
+        visible={!!memberTarget}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setMemberTarget(null)}
+      >
+        <TouchableOpacity
+          style={{ flex: 1, backgroundColor: theme.overlay }}
+          activeOpacity={1}
+          onPress={() => setMemberTarget(null)}
+        />
+        {memberTarget && (
+          <View
+            style={{
+              position: 'absolute',
+              left: 16,
+              right: 16,
+              bottom: 32,
+              borderRadius: 14,
+              paddingVertical: 6,
+              backgroundColor: theme.header,
+            }}
+          >
+            <Text
+              style={{ color: theme.subText, fontSize: 12, textAlign: 'center', paddingVertical: 8 }}
+              numberOfLines={1}
+            >
+              {memberTarget.displayName}
+            </Text>
+
+            {info.myRole === 'owner' && memberTarget.role === 'member' && (
+              <TouchableOpacity
+                style={{ paddingVertical: 14, paddingHorizontal: 16 }}
+                onPress={() => changeRole(memberTarget.id, 'admin')}
+              >
+                <Text style={{ color: theme.text, fontSize: 16 }}>Назначить администратором</Text>
+              </TouchableOpacity>
+            )}
+
+            {info.myRole === 'owner' && memberTarget.role === 'admin' && (
+              <TouchableOpacity
+                style={{ paddingVertical: 14, paddingHorizontal: 16 }}
+                onPress={() => changeRole(memberTarget.id, 'member')}
+              >
+                <Text style={{ color: theme.text, fontSize: 16 }}>Снять администратора</Text>
+              </TouchableOpacity>
+            )}
+
+            <TouchableOpacity
+              style={{ paddingVertical: 14, paddingHorizontal: 16 }}
+              onPress={() => removeMember(memberTarget.id)}
+            >
+              <Text style={{ color: theme.danger, fontSize: 16 }}>Удалить из группы</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={{
+                paddingVertical: 14,
+                paddingHorizontal: 16,
+                borderTopWidth: 1,
+                borderTopColor: theme.border,
+              }}
+              onPress={() => setMemberTarget(null)}
+            >
+              <Text style={{ color: theme.subText, fontSize: 16 }}>Отмена</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+      </Modal>
+
+      {/* Добавление участника */}
+      <Modal
+        visible={addMemberVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setAddMemberVisible(false)}
+      >
+        <TouchableOpacity
+          style={{ flex: 1, backgroundColor: theme.overlay }}
+          activeOpacity={1}
+          onPress={() => setAddMemberVisible(false)}
+        />
+        <View
+          style={{
+            position: 'absolute',
+            left: 0,
+            right: 0,
+            bottom: 0,
+            maxHeight: '70%',
+            borderTopLeftRadius: 16,
+            borderTopRightRadius: 16,
+            backgroundColor: theme.header,
+            paddingBottom: Math.max(insets.bottom, 16),
+          }}
+        >
+          <Text
+            style={{
+              color: theme.text,
+              fontSize: 17,
+              fontWeight: '600',
+              padding: 16,
+            }}
+          >
+            Добавить участника
+          </Text>
+          <FlatList
+            data={availableUsers}
+            keyExtractor={(user) => user.id}
+            renderItem={({ item }) => (
+              <TouchableOpacity
+                onPress={() => addMember(item.id)}
+                style={{ paddingHorizontal: 16, paddingVertical: 12 }}
+              >
+                <Text style={{ color: theme.text, fontSize: 16 }}>{item.displayName}</Text>
+                <Text style={{ color: theme.subText, fontSize: 12 }}>@{item.username}</Text>
+              </TouchableOpacity>
+            )}
+            ListEmptyComponent={
+              <Text style={{ textAlign: 'center', color: theme.subText, padding: 24 }}>
+                Некого добавить — все пользователи уже в группе
+              </Text>
+            }
+          />
+        </View>
+      </Modal>
 
       <Modal visible={editVisible} transparent animationType="fade" onRequestClose={() => setEditVisible(false)}>
         <View style={[s.modalBg, { backgroundColor: theme.overlay }]}>

@@ -13,6 +13,8 @@ const messagesRoutes = require('./routes/messages');
 const uploadsRoutes = require('./routes/uploads');
 const pushRoutes = require('./routes/push');
 const chatsRoutes = require('./routes/chats');
+const searchRoutes = require('./routes/search');
+const groupsRoutes = require('./routes/groups');
 
 // Миграция данных (старый формат dm_<a>_<b>) выполняется один раз при старте.
 require('./migrate').runMigrations();
@@ -33,6 +35,8 @@ app.use('/api/messages', messagesRoutes);
 app.use('/api/uploads', uploadsRoutes);
 app.use('/api/push', pushRoutes);
 app.use('/api/chats', chatsRoutes);
+app.use('/api/search', searchRoutes);
+app.use('/api/groups', groupsRoutes);
 
 // Раньше неизвестный путь отдавал HTML-страницу Express.
 app.use((req, res) => res.status(404).json({ error: 'not found' }));

@@ -9,6 +9,8 @@ import { Message, absoluteUrl } from '../api';
 import { Theme } from '../theme';
 import { formatDate, formatTime } from '../format';
 import { AudioBubble, FileBubble, ImageBubble, VideoBubble } from './media';
+import { LinkPreviewCard } from './LinkPreviewCard';
+import { firstUrlIn } from '../linkPreview';
 
 type Props = {
   message: Message;
@@ -16,11 +18,59 @@ type Props = {
   showDate: boolean;
   showHeader: boolean;
   theme: Theme;
+  // Фото, отправленные одним альбомом: рисуем сеткой в одном пузыре.
+  album?: Message[];
+  selectionMode?: boolean;
+  selected?: boolean;
+  onToggleSelect?: (message: Message) => void;
+  onReact?: (message: Message, emoji: string) => void;
+  onPressReply?: (message: Message) => void;
   onLongPress: (message: Message) => void;
   onSwipe: (message: Message) => void;
   onOpenImage: (message: Message) => void;
   onRetry: (message: Message) => void;
 };
+
+const ALBUM_CELL = 104;
+
+function AlbumGrid({
+  items,
+  onOpen,
+  selectionMode,
+  onSelect,
+}: {
+  items: Message[];
+  onOpen: (message: Message) => void;
+  selectionMode?: boolean;
+  onSelect?: (message: Message) => void;
+}) {
+  return (
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 2, width: ALBUM_CELL * 2 + 2 }}>
+      {items.map((item) => {
+        const uri = absoluteUrl(item.localUri || item.fileUrl);
+        if (!uri) return null;
+        return (
+          <TouchableOpacity
+            key={item.id}
+            onPress={() => (selectionMode ? onSelect?.(item) : onOpen(item))}
+            activeOpacity={0.85}
+          >
+            <Image
+              source={{ uri }}
+              style={{
+                width: ALBUM_CELL,
+                height: ALBUM_CELL,
+                borderRadius: 6,
+                backgroundColor: 'rgba(148, 163, 184, 0.35)',
+              }}
+              resizeMode="cover"
+            />
+          </TouchableOpacity>
+        );
+      })}
+    </View>
+  );
+}
 
 const SwipeableRow = ({
   children,
@@ -78,6 +128,12 @@ function MessageRowComponent({
   showDate,
   showHeader,
   theme,
+  album,
+  selectionMode,
+  selected,
+  onToggleSelect,
+  onReact,
+  onPressReply,
   onLongPress,
   onSwipe,
   onOpenImage,
@@ -91,6 +147,11 @@ function MessageRowComponent({
   // Локальный файл — для мгновенного превью, серверный (абсолютный) — для истории.
   const mediaUri = absoluteUrl(message.localUri || message.fileUrl);
   const avatarUri = absoluteUrl(message.senderAvatarUrl);
+  const linkUrl = message.type === 'text' ? firstUrlIn(message.text) : null;
+  const albumItems =
+    album && album.length > 1 && message.type === 'image'
+      ? album.filter((item) => absoluteUrl(item.localUri || item.fileUrl))
+      : null;
 
   return (
     <View>
@@ -108,8 +169,13 @@ function MessageRowComponent({
         <TouchableOpacity
           activeOpacity={0.85}
           onLongPress={() => onLongPress(message)}
-          onPress={failed ? () => onRetry(message) : undefined}
-          disabled={!failed}
+          onPress={
+            selectionMode
+              ? () => onToggleSelect?.(message)
+              : failed
+                ? () => onRetry(message)
+                : undefined
+          }
           style={{
             flexDirection: 'row',
             marginVertical: 1,
@@ -117,6 +183,16 @@ function MessageRowComponent({
             justifyContent: isMine ? 'flex-end' : 'flex-start',
           }}
         >
+          {selectionMode && (
+            <View style={{ width: 28, justifyContent: 'center', alignItems: 'center', marginRight: 6 }}>
+              <Ionicons
+                name={selected ? 'checkmark-circle' : 'ellipse-outline'}
+                size={22}
+                color={selected ? theme.icon : theme.subText}
+              />
+            </View>
+          )}
+
           {!isMine && (
             <View style={{ width: 36, marginRight: 8, justifyContent: 'flex-end' }}>
               {showHeader ? (
@@ -147,7 +223,8 @@ function MessageRowComponent({
             }}
           >
             {message.replyTo && (
-              <View
+              <TouchableOpacity
+                onPress={() => onPressReply?.(message)}
                 style={{
                   backgroundColor: theme.quoteBackground,
                   padding: 6,
@@ -163,7 +240,7 @@ function MessageRowComponent({
                 <Text numberOfLines={1} style={{ fontSize: 13, color: textColor }}>
                   {message.replyTo.text}
                 </Text>
-              </View>
+              </TouchableOpacity>
             )}
 
             {!isMine && showHeader && (
@@ -172,12 +249,38 @@ function MessageRowComponent({
               </Text>
             )}
 
+            {!!message.forwardFromName && (
+              <Text style={{ fontSize: 12, color: theme.icon, marginBottom: 3, fontStyle: 'italic' }}>
+                Переслано от {message.forwardFromName}
+              </Text>
+            )}
+
             {message.type === 'text' && (
               <Text style={{ fontSize: 15, color: textColor, lineHeight: 20 }}>{message.text}</Text>
             )}
 
-            {message.type === 'image' && mediaUri && (
-              <ImageBubble uri={mediaUri} onOpen={() => onOpenImage(message)} />
+            {linkUrl && <LinkPreviewCard url={linkUrl} theme={theme} />}
+
+            {albumItems ? (
+              <AlbumGrid
+                items={albumItems}
+                onOpen={onOpenImage}
+                selectionMode={selectionMode}
+                onSelect={onToggleSelect}
+              />
+            ) : (
+              message.type === 'image' &&
+              mediaUri && (
+                <ImageBubble
+                  uri={mediaUri}
+                  naturalSize={
+                    message.fileWidth && message.fileHeight
+                      ? { width: message.fileWidth, height: message.fileHeight }
+                      : null
+                  }
+                  onOpen={() => (selectionMode ? onToggleSelect?.(message) : onOpenImage(message))}
+                />
+              )
             )}
 
             {message.type === 'video' && mediaUri && <VideoBubble uri={mediaUri} theme={theme} />}
@@ -200,11 +303,39 @@ function MessageRowComponent({
                 <Text style={{ fontSize: 10, color: theme.danger }}>Не отправлено · нажмите, чтобы повторить</Text>
               ) : (
                 <>
+                  {!!message.editedAt && (
+                    <Text style={{ fontSize: 10, color: metaColor }}>изменено</Text>
+                  )}
                   <Text style={{ fontSize: 10, color: metaColor }}>{formatTime(message.createdAt)}</Text>
                   {isMine && <StatusIcon status={message.status} theme={theme} />}
                 </>
               )}
             </View>
+
+            {!!message.reactions?.length && (
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginTop: 4 }}>
+                {message.reactions.map((reaction) => (
+                  <TouchableOpacity
+                    key={reaction.emoji}
+                    onPress={() => onReact?.(message, reaction.emoji)}
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 3,
+                      paddingHorizontal: 6,
+                      paddingVertical: 2,
+                      borderRadius: 10,
+                      borderWidth: 1,
+                      borderColor: reaction.mine ? theme.icon : theme.border,
+                      backgroundColor: reaction.mine ? theme.quoteBackground : 'transparent',
+                    }}
+                  >
+                    <Text style={{ fontSize: 12 }}>{reaction.emoji}</Text>
+                    <Text style={{ fontSize: 11, color: theme.subText }}>{reaction.count}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            )}
           </View>
         </TouchableOpacity>
       </SwipeableRow>

@@ -14,14 +14,62 @@ import { formatDuration, formatFileSize } from '../format';
 import { downloadAndShare } from '../download';
 
 // Пропорции картинок кэшируем по URL: Image.getSize — это отдельный сетевой запрос,
-// и делать его на каждый ре-рендер строки незачем.
+// делать его на каждый ре-рендер строки незачем.
 const imageRatios = new Map<string, number>();
 
-export function ImageBubble({ uri, onOpen }: { uri: string; onOpen: () => void }) {
-  const [ratio, setRatio] = useState(() => imageRatios.get(uri) ?? 1);
+const MAX_IMAGE_WIDTH = 230;
+const MAX_IMAGE_HEIGHT = 300;
+const MIN_IMAGE_SIDE = 72;
+const DEFAULT_RATIO = 4 / 3;
+
+// Коробка под фото: сохраняем пропорции и показываем картинку целиком (contain),
+// ничего не обрезая. Раньше был фиксированный размер с resizeMode="cover".
+function computeBox(natural: { width: number; height: number } | null, ratio: number) {
+  let width = MAX_IMAGE_WIDTH;
+  let height = width / ratio;
+  if (height > MAX_IMAGE_HEIGHT) {
+    height = MAX_IMAGE_HEIGHT;
+    width = height * ratio;
+  }
+  if (natural) {
+    width = Math.min(width, natural.width);
+    height = Math.min(height, natural.height);
+  }
+  return {
+    width: Math.round(Math.max(width, MIN_IMAGE_SIDE)),
+    height: Math.round(Math.max(height, MIN_IMAGE_SIDE)),
+  };
+}
+
+export function ImageBubble({
+  uri,
+  naturalSize,
+  onOpen,
+}: {
+  uri: string;
+  naturalSize?: { width: number; height: number } | null;
+  onOpen: () => void;
+}) {
+  const knownRatio =
+    naturalSize && naturalSize.width > 0 && naturalSize.height > 0
+      ? naturalSize.width / naturalSize.height
+      : null;
+
+  const [ratio, setRatio] = useState<number>(
+    () => knownRatio ?? imageRatios.get(uri) ?? DEFAULT_RATIO,
+  );
 
   useEffect(() => {
-    if (imageRatios.has(uri)) return undefined;
+    if (knownRatio) {
+      imageRatios.set(uri, knownRatio);
+      setRatio(knownRatio);
+      return undefined;
+    }
+    const cached = imageRatios.get(uri);
+    if (cached) {
+      setRatio(cached);
+      return undefined;
+    }
     let cancelled = false;
     Image.getSize(
       uri,
@@ -36,14 +84,21 @@ export function ImageBubble({ uri, onOpen }: { uri: string; onOpen: () => void }
     return () => {
       cancelled = true;
     };
-  }, [uri]);
+  }, [knownRatio, uri]);
+
+  const box = computeBox(naturalSize ?? null, ratio);
 
   return (
     <TouchableOpacity activeOpacity={0.85} onPress={onOpen}>
       <Image
         source={{ uri }}
-        style={{ width: 220, height: Math.min(280, 220 / ratio), borderRadius: 10, backgroundColor: '#cbd5e1' }}
-        resizeMode="cover"
+        style={{
+          width: box.width,
+          height: box.height,
+          borderRadius: 10,
+          backgroundColor: 'rgba(148, 163, 184, 0.35)',
+        }}
+        resizeMode="contain"
       />
     </TouchableOpacity>
   );

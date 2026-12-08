@@ -25,6 +25,8 @@ function fromMessageRow(row) {
     id: row.id,
     // Нужен клиенту, чтобы сверить отправку с историей, если ack потерялся.
     clientId: row.client_id || undefined,
+    // Общий id для фото, отправленных одним альбомом.
+    albumId: row.album_id || undefined,
     senderId: row.sender_id,
     senderName: row.sender_name,
     senderAvatarId: row.sender_avatar_id || null,
@@ -37,8 +39,18 @@ function fromMessageRow(row) {
     fileName: row.file_name || null,
     fileMime: row.file_mime || null,
     fileSize: row.file_size ?? null,
+    // Размеры картинки нужны клиенту, чтобы показать её целиком без обрезки
+    // и без лишнего сетевого запроса Image.getSize.
+    fileWidth: row.file_width ?? null,
+    fileHeight: row.file_height ?? null,
     duration: row.duration || 0,
     replyToId: row.reply_to_id || null,
+    editedAt: row.edited_at || null,
+    // Пересылка: чьё это сообщение изначально.
+    forwardFromId: row.forward_from_id || null,
+    forwardFromName: row.forward_from_name || null,
+    pinnedAt: row.pinned_at || null,
+    reactions: [],
     // Ссылка на цитату отдаётся только если само сообщение найдено в этом же чате
     // (иначе через replyToId можно было прочитать текст чужой переписки).
     replyTo: row.reply_id
@@ -53,12 +65,29 @@ function fromMessageRow(row) {
 }
 
 // Свежесозданное сообщение (нужно сразу разослать, без повторного запроса в БД).
-function newMessagePayload({ id, clientId, sender, chatId, type, text, fileId, duration, replyToId, replyTo, createdAt }) {
+function newMessagePayload({
+  id,
+  clientId,
+  albumId,
+  sender,
+  chatId,
+  type,
+  text,
+  fileId,
+  file,
+  duration,
+  replyToId,
+  replyTo,
+  forwardFromId,
+  forwardFromName,
+  createdAt,
+}) {
   return {
     id,
     // clientId возвращается отправителю, чтобы клиент заменил оптимистичный пузырь
     // на настоящее сообщение, не создавая дубликат.
     clientId: clientId || null,
+    albumId: albumId || null,
     senderId: sender.id,
     senderName: sender.display_name,
     senderAvatarId: sender.avatar_id || null,
@@ -68,11 +97,18 @@ function newMessagePayload({ id, clientId, sender, chatId, type, text, fileId, d
     text: type === 'text' ? text : null,
     fileId: fileId || null,
     fileUrl: fileUrl(fileId),
-    fileName: null,
-    fileMime: null,
-    fileSize: null,
+    fileName: file?.original_name ?? null,
+    fileMime: file?.mime_type ?? null,
+    fileSize: file?.size ?? null,
+    fileWidth: file?.width ?? null,
+    fileHeight: file?.height ?? null,
     duration: duration || 0,
     replyToId: replyToId || null,
+    editedAt: null,
+    forwardFromId: forwardFromId || null,
+    forwardFromName: forwardFromName || null,
+    pinnedAt: null,
+    reactions: [],
     replyTo: replyTo || null,
     status: 'sent',
     createdAt,

@@ -66,4 +66,6 @@ module.exports = {
   NTFY_TOKEN: readString('NTFY_TOKEN'),
   NTFY_GROUP_TOPIC: readString('NTFY_GROUP_TOPIC'),
   IS_PROD: readString('NODE_ENV') === 'production',
+  // Регистрацию можно закрыть после того, как все участники создали аккаунты.
+  REGISTRATION_OPEN: !['0', 'false', 'no'].includes(readString('REGISTRATION_OPEN', '1').toLowerCase()),
 };

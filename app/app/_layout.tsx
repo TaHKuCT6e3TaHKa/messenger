@@ -27,7 +27,21 @@ function RootContent() {
   useEffect(() => {
     let cancelled = false;
 
-    const openChatFromUrl = async (url: string) => {
+    const openFromUrl = async (url: string) => {
+      // Приглашение в группу: messenger://join/<code>
+      const joinMatch = url.match(/messenger:\/\/join\/(.+)/);
+      if (joinMatch?.[1]) {
+        const code = decodeURIComponent(joinMatch[1]);
+        const token = await getToken();
+        if (cancelled) return;
+        if (!token) {
+          router.replace('/(auth)/login');
+          return;
+        }
+        router.push(`/join/${code}`);
+        return;
+      }
+
       const match = url.match(/messenger:\/\/chat\/(.+)/);
       if (!match?.[1]) return;
       const chatId = decodeURIComponent(match[1]);
@@ -42,12 +56,12 @@ function RootContent() {
 
     Linking.getInitialURL()
       .then((url) => {
-        if (url) openChatFromUrl(url);
+        if (url) openFromUrl(url);
       })
       .catch(() => {});
 
     const subscription = Linking.addEventListener('url', (event) => {
-      openChatFromUrl(event.url);
+      openFromUrl(event.url);
     });
 
     return () => {
@@ -65,6 +79,10 @@ function RootContent() {
         <Stack.Screen name="(main)" />
         <Stack.Screen name="chat/[id]" />
         <Stack.Screen name="chat/info/[id]" />
+        <Stack.Screen name="search" />
+        <Stack.Screen name="forward" />
+        <Stack.Screen name="group/new" />
+        <Stack.Screen name="join/[code]" />
       </Stack>
     </>
   );

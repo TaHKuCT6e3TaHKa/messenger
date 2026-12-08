@@ -1,0 +1,35 @@
+# systemd-юнит для бэкенда мессенджера.
+# Скопировать в /etc/systemd/system/messenger.service, затем:
+#   systemctl daemon-reload && systemctl enable --now messenger
+
+[Unit]
+Description=Messenger backend (Express + socket.io + SQLite)
+After=network.target
+
+[Service]
+Type=simple
+User=messenger
+Group=messenger
+WorkingDirectory=/opt/messenger/backend
+EnvironmentFile=/opt/messenger/backend/.env
+ExecStart=/usr/bin/node src/server.js
+Restart=always
+RestartSec=3
+KillSignal=SIGTERM
+TimeoutStopSec=10
+
+# Ограничения: сервису нужны только свои каталоги.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+ReadWritePaths=/var/lib/messenger
+ProtectKernelTunables=true
+ProtectControlGroups=true
+
+# Логи пишутся в journald: journalctl -u messenger -f
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

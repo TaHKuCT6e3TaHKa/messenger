@@ -1,0 +1,7 @@
+tunnel: 07a76d93-f4ba-42c2-a1cd-2d64a559fa30
+credentials-file: /data/data/com.termux/files/home/.cloudflared/07a76d93-f4ba-42c2-a1cd-2d64a559fa30.json
+
+ingress:
+  - hostname: api.tihiy-chat.ru
+    service: http://127.0.0.1:3000
+  - service: http_status:404

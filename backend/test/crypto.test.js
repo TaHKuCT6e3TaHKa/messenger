@@ -65,7 +65,16 @@ test('chatId детерминирован независимо от порядк
 });
 
 test('доступ к чату', () => {
-  assert.ok(canAccess('любой', 'group'));
+  // Группа: доступ только у участника (членство ведётся в group_members).
+  const db = require('../src/db');
+  db.prepare(`INSERT OR IGNORE INTO users (id, username, password_hash, display_name, created_at)
+              VALUES ('user1', 'user1', 'hash', 'User 1', 1)`).run();
+  db.prepare(`INSERT OR IGNORE INTO group_members (group_id, user_id, role, joined_at)
+              VALUES ('group', 'user1', 'member', 1)`).run();
+
+  assert.ok(canAccess('user1', 'group'));
+  assert.ok(!canAccess('посторонний', 'group'));
+
   const chatId = dmChatId('user1', 'user2');
   assert.ok(canAccess('user1', chatId));
   assert.ok(canAccess('user2', chatId));

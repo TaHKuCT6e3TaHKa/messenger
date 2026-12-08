@@ -38,6 +38,7 @@ db.exec(`
     duration      REAL DEFAULT 0,
     reply_to_id   TEXT,
     client_id     TEXT,
+    album_id      TEXT,
     is_deleted    INTEGER DEFAULT 0,
     created_at    INTEGER NOT NULL
   );
@@ -90,6 +91,42 @@ db.exec(`
     created_by  TEXT
   );
 
+  -- Участники групп (для общего чата 'group' туда попадают все пользователи).
+  CREATE TABLE IF NOT EXISTS group_members (
+    group_id  TEXT NOT NULL,
+    user_id   TEXT NOT NULL,
+    role      TEXT NOT NULL DEFAULT 'member',
+    joined_at INTEGER NOT NULL,
+    PRIMARY KEY (group_id, user_id)
+  );
+
+  -- Реакции: одна строка на пару (сообщение, пользователь, эмодзи).
+  CREATE TABLE IF NOT EXISTS message_reactions (
+    message_id TEXT NOT NULL,
+    user_id    TEXT NOT NULL,
+    emoji      TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (message_id, user_id, emoji)
+  );
+
+  -- Личные настройки чата: закрепление, отключение уведомлений, архив.
+  CREATE TABLE IF NOT EXISTS chat_settings (
+    user_id  TEXT NOT NULL,
+    chat_id  TEXT NOT NULL,
+    pinned   INTEGER DEFAULT 0,
+    muted    INTEGER DEFAULT 0,
+    archived INTEGER DEFAULT 0,
+    PRIMARY KEY (user_id, chat_id)
+  );
+
+  -- Приглашения в группы: короткий код, по которому можно вступить.
+  CREATE TABLE IF NOT EXISTS group_invites (
+    code       TEXT PRIMARY KEY,
+    group_id   TEXT NOT NULL,
+    created_by TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+
   CREATE INDEX IF NOT EXISTS idx_messages_chat      ON messages(chat_id, created_at);
   CREATE INDEX IF NOT EXISTS idx_messages_reply     ON messages(reply_to_id);
   CREATE INDEX IF NOT EXISTS idx_messages_file      ON messages(file_id);
@@ -97,6 +134,8 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_push_user          ON push_subscriptions(user_id);
   CREATE INDEX IF NOT EXISTS idx_reads_user         ON message_reads(user_id);
   CREATE INDEX IF NOT EXISTS idx_deletions_user     ON message_deletions(user_id);
+  CREATE INDEX IF NOT EXISTS idx_reactions_message  ON message_reactions(message_id);
+  CREATE INDEX IF NOT EXISTS idx_group_members_user ON group_members(user_id);
 `);
 
 function tableColumns(table) {
@@ -117,6 +156,11 @@ addColumn('users', 'bio', "TEXT DEFAULT ''");
 addColumn('users', 'avatar_id', 'TEXT');
 addColumn('messages', 'duration', 'REAL DEFAULT 0');
 addColumn('messages', 'client_id', 'TEXT');
+addColumn('messages', 'album_id', 'TEXT');
+addColumn('messages', 'edited_at', 'INTEGER');
+addColumn('messages', 'forward_from_id', 'TEXT');
+addColumn('messages', 'forward_from_name', 'TEXT');
+addColumn('messages', 'pinned_at', 'INTEGER');
 addColumn('messages', 'is_deleted', 'INTEGER DEFAULT 0');
 addColumn('groups', 'avatar_id', 'TEXT');
 addColumn('groups', 'created_by', 'TEXT');
@@ -129,6 +173,7 @@ addColumn('uploads', 'height', 'INTEGER');
 db.exec(`
   CREATE UNIQUE INDEX IF NOT EXISTS idx_messages_client
     ON messages(sender_id, client_id) WHERE client_id IS NOT NULL;
+  CREATE INDEX IF NOT EXISTS idx_messages_pinned ON messages(chat_id, pinned_at);
 `);
 
 // Перенос старых «удалено у себя» из JSON-массива в таблицу.
@@ -167,5 +212,10 @@ const groupExists = db.prepare("SELECT id FROM groups WHERE id = 'group'").get()
 if (!groupExists) {
   db.prepare("INSERT INTO groups (id, name, description) VALUES ('group', 'Общий чат', 'Главный чат')").run();
 }
+
+// Общий чат: все пользователи — участники. Новые пользователи добавляются при регистрации.
+db.prepare(`INSERT OR IGNORE INTO group_members (group_id, user_id, role, joined_at)
+            SELECT 'group', id, CASE WHEN is_admin = 1 THEN 'admin' ELSE 'member' END, ?
+            FROM users`).run(Date.now());
 
 module.exports = db;
